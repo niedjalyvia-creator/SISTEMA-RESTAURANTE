@@ -30,7 +30,7 @@
                   {{ "Você (" + aluno.nome_aluno + ")" if aluno.matricula == usuario_logado.matricula else aluno.nome_aluno }}
                 </div>
                 <span class="char-step">
-                  {% if aluno.promovido_por_prioridade %}Prioridade Nutrição{% else %}Ficha Liberada{% endif %}
+                  {% if aluno.promovido_por_prioridade %}Prioridade Nutrição{% else %}Ficha ({{ aluno.data_refeicao }}){% endif %}
                 </span>
                 <div class="proximity-bar">
                   <div class="proximity-fill" data-width="100"></div>
@@ -118,13 +118,16 @@
     {% else %}
       <h3>Solicitação de Refeição (Não Bolsista)</h3>
       <p class="card-subtitle">
-        A partir das <strong>10h</strong>, você pode solicitar uma ficha. Caso o limite imediato seja atingido, sua inscrição entra na lista de espera.
+        A partir das <strong>10h</strong>, informe a data desejada e solicite sua ficha de almoço.
       </p>
 
       <div class="list-item" style="margin-bottom:1.15rem;">
         <div>
           <strong>Situação da Solicitação</strong>
-          <div style="font-size:0.82rem; color:var(--text-muted);">Matrícula: {{ usuario_logado.matricula }}</div>
+          <div style="font-size:0.82rem; color:var(--text-muted);">
+            Matrícula: {{ usuario_logado.matricula }}
+            {% if solicitacao_aluno %} • Data: {{ solicitacao_aluno.data_refeicao }}{% endif %}
+          </div>
         </div>
         {% if usuario_logado.bloqueado %}
           <span class="tag tag-blocked">Matrícula Bloqueada</span>
@@ -142,6 +145,12 @@
       </div>
 
       <form action="{{ url_for('acao_estudante') }}" method="POST">
+        <div class="form-group">
+          <label for="data_refeicao">Data da Refeição Desejada</label>
+          <input type="date" id="data_refeicao" name="data_refeicao" value="{{ data_hoje }}"
+                 style="width:100%; padding:0.65rem 0.85rem; border:1px solid #cbd5e1; border-radius:6px; font-family:inherit;" required>
+        </div>
+
         <button type="submit" class="btn btn-primary">
           Solicitar Ficha de Almoço
         </button>

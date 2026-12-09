@@ -4,12 +4,13 @@ Contém:
 - Classe Abstrata (ABC e @abstractmethod)
 - Superclasse Usuario e Subclasses AlunoBolsista, AlunoNaoBolsista e Nutricionista
 - Encapsulamento com atributos protegidos/privados, @property e setters
-- Autenticação encapsulada na hierarquia de Usuario
+- Geração de relatório PDF oficial encapsulada na classe Nutricionista/GestaoRefeitorio
 - Operações e consultas MongoDB diretamente dentro das classes (sem estado em memória)
 """
 from abc import ABC, abstractmethod
-from datetime import datetime
+from datetime import datetime, date
 from bson import ObjectId
+from fpdf import FPDF
 from database.conexao import ConexaoMongo
 from domain.excecoes import (
     AutenticacaoError,
@@ -41,7 +42,7 @@ class EntidadePersistente(ABC):
 
 class Usuario(EntidadePersistente, ABC):
     """
-    Superclasse abstrata que representa qualquer usuário autenticado no SaborCampus.
+    Superclasse abstrata que representa qualquer usuário autenticado no sistema do IFPB.
     """
 
     def __init__(self, matricula: str, nome: str, senha: str, perfil: str):
@@ -165,7 +166,7 @@ class Usuario(EntidadePersistente, ABC):
 
 class AlunoBolsista(Usuario):
     """
-    Subclasse para estudantes bolsistas com refeição garantida.
+    Subclasse para discentes bolsistas com refeição garantida.
     Pode cancelar a refeição (informar ausência) antes das 10h para liberar vaga.
     """
 
@@ -204,10 +205,7 @@ class AlunoBolsista(Usuario):
 
         self.ausencia_informada = True
         self.salvar()
-        refeitorio.registrar_log(
-            f"Bolsista {self.nome} ({self.matricula}) cancelou a refeição antes das 10h e liberou 1 vaga."
-        )
-        return f"Refeição cancelada com sucesso, {self.nome}! Sua vaga foi liberada para outro colega."
+        return f"Refeição cancelada com sucesso, {self.nome}! Sua vaga foi liberada para outro discente."
 
     def to_dict(self) -> dict:
         dados = super().to_dict()
@@ -217,7 +215,8 @@ class AlunoBolsista(Usuario):
 
 class AlunoNaoBolsista(Usuario):
     """
-    Subclasse para estudantes não bolsistas que disputam vagas a partir das 10h.
+    Subclasse para discentes não bolsistas que solicitam refeição a partir das 10h
+    informando a data desejada da refeição.
     """
 
     def __init__(
@@ -243,8 +242,8 @@ class AlunoNaoBolsista(Usuario):
         Regra de Negócio:
         - Só abre a partir das 10h.
         - Aluno bloqueado não pode solicitar.
-        - Não pode solicitar duas vezes no mesmo dia.
-        - Entra com ficha garantida se houver vagas imediatas; senão vai para a lista de espera.
+        - Exige a data da refeição desejada.
+        - Não pode solicitar duas vezes para a mesma data.
         """
         hora_atual = refeitorio.obter_hora_sistema()
         if hora_atual < 10:
@@ -257,13 +256,21 @@ class AlunoNaoBolsista(Usuario):
                 f"Acesso negado: sua matrícula ({self.matricula}) possui bloqueio ativo no refeitório."
             )
 
+        data_refeicao = str(kwargs.get("data_refeicao", "")).strip()
+        if not data_refeicao:
+            raise ValidacaoDadosError("Informe a data desejada para a refeição.")
+
         colecao_pedidos = self._db["solicitacoes"]
         existente = colecao_pedidos.find_one(
-            {"matricula": self.matricula, "status": {"$in": ["aprovado", "espera"]}}
+            {
+                "matricula": self.matricula,
+                "data_refeicao": data_refeicao,
+                "status": {"$in": ["aprovado", "espera"]},
+            }
         )
         if existente:
             raise SolicitacaoDuplicadaError(
-                "Você já possui uma solicitação ativa hoje. Acompanhe sua posição na fila!"
+                f"Você já possui uma solicitação ativa para a data {data_refeicao}."
             )
 
         vagas_totais = refeitorio.calcular_vagas_disponiveis()
@@ -274,20 +281,15 @@ class AlunoNaoBolsista(Usuario):
         nova_solicitacao = SolicitacaoAlmoco(
             matricula=self.matricula,
             nome_aluno=self.nome,
+            data_refeicao=data_refeicao,
             status=status_inicial,
         )
         nova_solicitacao.salvar()
 
         if status_inicial == "aprovado":
-            refeitorio.registrar_log(
-                f"Não bolsista {self.nome} garantiu ficha imediata por ordem de chegada."
-            )
-            return f"Parabéns, {self.nome}! Você garantiu uma Ficha de Almoço imediata."
+            return f"Parabéns, {self.nome}! Você garantiu uma Ficha de Almoço para {data_refeicao}."
         else:
-            refeitorio.registrar_log(
-                f"Não bolsista {self.nome} entrou na lista de espera."
-            )
-            return f"Solicitação registrada, {self.nome}! Como as vagas imediatas acabaram, você entrou na Lista de Espera."
+            return f"Solicitação registrada para {data_refeicao}, {self.nome}! Como as vagas imediatas acabaram, você entrou na Lista de Espera."
 
     def to_dict(self) -> dict:
         dados = super().to_dict()
@@ -297,8 +299,8 @@ class AlunoNaoBolsista(Usuario):
 
 class Nutricionista(Usuario):
     """
-    Subclasse administradora (admin) com autonomia para abrir vagas extras,
-    gerir a fila de espera, bloquear alunos e cadastrar usuários.
+    Subclasse administradora (admin / servidor) com autonomia para abrir vagas extras,
+    gerir a fila de espera, bloquear discentes, cadastrar novos funcionários e gerar PDF.
     """
 
     def __init__(
@@ -317,16 +319,13 @@ class Nutricionista(Usuario):
 
     def executar_acao_diaria(self, refeitorio: "GestaoRefeitorio", **kwargs) -> str:
         """
-        Define a quantidade adicional de vagas extras informadas pela nutricionista.
+        Define a quantidade adicional de vagas extras informadas pela nutrição.
         """
         vagas_extras = int(kwargs.get("vagas_extras", 0))
         if vagas_extras < 0:
             raise ValidacaoDadosError("A quantidade de vagas extras não pode ser negativa.")
 
         refeitorio.definir_vagas_extras(vagas_extras)
-        refeitorio.registrar_log(
-            f"Nutricionista {self.nome} atualizou as vagas extras para {vagas_extras}."
-        )
         return f"Vagas extras atualizadas para {vagas_extras} refeições adicionais!"
 
     def promover_da_espera(
@@ -336,14 +335,12 @@ class Nutricionista(Usuario):
         id_recusar: str = None,
     ) -> str:
         """
-        Autonomia da Nutricionista:
-        Pode recusar uma solicitação que havia conseguido vaga para aprovar e promover
-        outro estudante da lista de espera, ou aprovar diretamente caso haja vaga sobrando.
+        Autonomia da Nutrição para promover estudante da lista de espera.
         """
         colecao = self._db["solicitacoes"]
         aluno_espera = colecao.find_one({"_id": ObjectId(id_espera), "status": "espera"})
         if not aluno_espera:
-            raise ValidacaoDadosError("Estudante da lista de espera não encontrado.")
+            raise ValidacaoDadosError("Discente da lista de espera não encontrado.")
 
         if id_recusar:
             aluno_vaga = colecao.find_one(
@@ -357,7 +354,7 @@ class Nutricionista(Usuario):
                 {
                     "$set": {
                         "status": "recusado",
-                        "observacao_nutri": f"Substituído pela nutricionista ({self.nome})",
+                        "observacao_nutri": f"Substituído por {self.nome}",
                     }
                 },
             )
@@ -367,22 +364,20 @@ class Nutricionista(Usuario):
                     "$set": {
                         "status": "aprovado",
                         "promovido_por_prioridade": True,
-                        "observacao_nutri": f"Promovido pela nutricionista {self.nome}",
+                        "observacao_nutri": f"Promovido por {self.nome}",
                     }
                 },
             )
-            msg = (
+            return (
                 f"Troca realizada! {aluno_espera['nome_aluno']} foi promovido(a) para Ficha Garantida "
                 f"no lugar de {aluno_vaga['nome_aluno']}."
             )
-            refeitorio.registrar_log(msg)
-            return msg
 
         vagas_totais = refeitorio.calcular_vagas_disponiveis()
         aprovados_atuais = colecao.count_documents({"status": "aprovado"})
         if aprovados_atuais >= vagas_totais:
             raise ValidacaoDadosError(
-                "Todas as vagas já estão ocupadas! Selecione um aluno com ficha para substituir ou aumente as vagas extras."
+                "Todas as vagas já estão ocupadas! Selecione um discente com ficha para substituir ou aumente as vagas extras."
             )
 
         colecao.update_one(
@@ -391,13 +386,99 @@ class Nutricionista(Usuario):
                 "$set": {
                     "status": "aprovado",
                     "promovido_por_prioridade": True,
-                    "observacao_nutri": f"Aprovado diretamente pela nutricionista {self.nome}",
+                    "observacao_nutri": f"Aprovado diretamente por {self.nome}",
                 }
             },
         )
-        msg = f"{aluno_espera['nome_aluno']} foi aprovado(a) diretamente da Lista de Espera!"
-        refeitorio.registrar_log(msg)
-        return msg
+        return f"{aluno_espera['nome_aluno']} foi aprovado(a) diretamente da Lista de Espera!"
+
+    def gerar_pdf_lista_refeicoes(self, refeitorio: "GestaoRefeitorio") -> bytes:
+        """
+        Gera automaticamente o PDF oficial da lista de beneficiários do almoço (IFPB)
+        consultando diretamente o MongoDB.
+        """
+        painel = refeitorio.obter_painel_completo()
+        bolsistas_ativos = [
+            b for b in painel["bolsistas"] if not b.get("ausencia_informada", False)
+        ]
+        aprovados_nao_bolsistas = painel["aprovados"]
+
+        pdf = FPDF()
+        pdf.add_page()
+        pdf.set_auto_page_break(auto=True, margin=15)
+
+        # Cabeçalho Institucional
+        pdf.set_fill_color(25, 81, 40)
+        pdf.set_text_color(255, 255, 255)
+        pdf.set_font("Helvetica", "B", 13)
+        pdf.cell(
+            0,
+            12,
+            "INSTITUTO FEDERAL DA PARAIBA (IFPB) - REFEITORIO ESTUDANTIL",
+            ln=True,
+            align="C",
+            fill=True,
+        )
+
+        pdf.set_text_color(30, 41, 59)
+        pdf.set_font("Helvetica", "", 10)
+        data_emissao = datetime.now().strftime("%d/%m/%Y as %H:%M")
+        pdf.ln(4)
+        pdf.cell(0, 6, f"Lista Oficial de Distribuicao de Almocos | Emitido em: {data_emissao}", ln=True)
+        pdf.cell(0, 6, f"Responsavel Tecnico: {self.nome} ({self.crn})", ln=True)
+        pdf.cell(
+            0,
+            6,
+            f"Resumo de Vagas: {painel['vagas_bolsistas']} liberadas por bolsistas + {painel['vagas_extras']} extras = {painel['vagas_totais']} fichas",
+            ln=True,
+        )
+        pdf.ln(6)
+
+        # Seção 1: Bolsistas Confirmados
+        pdf.set_fill_color(234, 246, 236)
+        pdf.set_font("Helvetica", "B", 11)
+        pdf.cell(0, 8, f"1. DISCENTES BOLSISTAS CONFIRMADOS ({len(bolsistas_ativos)})", ln=True, fill=True)
+        pdf.set_font("Helvetica", "B", 9)
+        pdf.cell(40, 7, "Matricula", border=1)
+        pdf.cell(105, 7, "Nome do Discente", border=1)
+        pdf.cell(45, 7, "Assinatura / Check-in", border=1, ln=True)
+
+        pdf.set_font("Helvetica", "", 9)
+        for b in bolsistas_ativos:
+            pdf.cell(40, 7, str(b["matricula"]), border=1)
+            pdf.cell(105, 7, str(b["nome"]).encode("latin-1", "replace").decode("latin-1"), border=1)
+            pdf.cell(45, 7, "[   ] Entregue", border=1, ln=True)
+
+        pdf.ln(6)
+
+        # Seção 2: Não Bolsistas Aprovados
+        pdf.set_fill_color(234, 246, 236)
+        pdf.set_font("Helvetica", "B", 11)
+        pdf.cell(
+            0,
+            8,
+            f"2. DISCENTES NAO BOLSISTAS APROVADOS ({len(aprovados_nao_bolsistas)})",
+            ln=True,
+            fill=True,
+        )
+        pdf.set_font("Helvetica", "B", 9)
+        pdf.cell(35, 7, "Matricula", border=1)
+        pdf.cell(85, 7, "Nome do Discente", border=1)
+        pdf.cell(35, 7, "Data Refeicao", border=1)
+        pdf.cell(35, 7, "Assinatura", border=1, ln=True)
+
+        pdf.set_font("Helvetica", "", 9)
+        if aprovados_nao_bolsistas:
+            for ap in aprovados_nao_bolsistas:
+                data_ref = ap.get("data_refeicao", date.today().strftime("%Y-%m-%d"))
+                pdf.cell(35, 7, str(ap["matricula"]), border=1)
+                pdf.cell(85, 7, str(ap["nome_aluno"]).encode("latin-1", "replace").decode("latin-1"), border=1)
+                pdf.cell(35, 7, str(data_ref), border=1)
+                pdf.cell(35, 7, "[   ] Entregue", border=1, ln=True)
+        else:
+            pdf.cell(190, 7, "Nenhum discente nao bolsista aprovado ate o momento.", border=1, ln=True)
+
+        return bytes(pdf.output())
 
     def to_dict(self) -> dict:
         dados = super().to_dict()
@@ -407,13 +488,15 @@ class Nutricionista(Usuario):
 
 class SolicitacaoAlmoco(EntidadePersistente):
     """
-    Representa o pedido de almoço de um aluno não bolsista no MongoDB.
+    Representa o pedido de almoço de um discente não bolsista no MongoDB,
+    incluindo a data desejada para a refeição.
     """
 
     def __init__(
         self,
         matricula: str,
         nome_aluno: str,
+        data_refeicao: str = "",
         status: str = "espera",
         promovido_por_prioridade: bool = False,
         observacao_nutri: str = "",
@@ -424,6 +507,7 @@ class SolicitacaoAlmoco(EntidadePersistente):
         self._id = doc_id
         self._matricula = matricula
         self._nome_aluno = nome_aluno
+        self._data_refeicao = data_refeicao or date.today().strftime("%Y-%m-%d")
         self._status = status
         self._promovido_por_prioridade = promovido_por_prioridade
         self._observacao_nutri = observacao_nutri
@@ -441,6 +525,7 @@ class SolicitacaoAlmoco(EntidadePersistente):
         return {
             "matricula": self._matricula,
             "nome_aluno": self._nome_aluno,
+            "data_refeicao": self._data_refeicao,
             "status": self._status,
             "promovido_por_prioridade": self._promovido_por_prioridade,
             "observacao_nutri": self._observacao_nutri,
@@ -450,8 +535,7 @@ class SolicitacaoAlmoco(EntidadePersistente):
 
 class GestaoRefeitorio:
     """
-    Classe agregadora que coordena o estado diário do refeitório diretamente no MongoDB
-    (sem listas ou variáveis globais em memória Python).
+    Classe agregadora que coordena o estado diário do refeitório diretamente no MongoDB.
     """
 
     def __init__(self):
@@ -459,13 +543,12 @@ class GestaoRefeitorio:
         self._inicializar_configuracao_padrao()
 
     def _inicializar_configuracao_padrao(self):
-        """Garante que o documento de configuração do dia e usuários iniciais existam no MongoDB."""
         config = self._db["configuracao_dia"].find_one({"_id": "hoje"})
         if not config:
             self._db["configuracao_dia"].insert_one(
                 {
                     "_id": "hoje",
-                    "hora_simulada": 9,
+                    "hora_simulada": 10,
                     "vagas_extras_nutri": 2,
                     "refeicoes_semana": [
                         {
@@ -499,7 +582,6 @@ class GestaoRefeitorio:
                             "sobremesa": "Cocada",
                         },
                     ],
-                    "logs": ["Sistema SaborCampus inicializado no MongoDB Atlas."],
                 }
             )
 
@@ -518,7 +600,7 @@ class GestaoRefeitorio:
 
     def obter_hora_sistema(self) -> int:
         config = self._db["configuracao_dia"].find_one({"_id": "hoje"})
-        return int(config.get("hora_simulada", 9))
+        return int(config.get("hora_simulada", 10))
 
     def alterar_hora_sistema(self, nova_hora: int):
         if nova_hora < 0 or nova_hora > 23:
@@ -526,7 +608,6 @@ class GestaoRefeitorio:
         self._db["configuracao_dia"].update_one(
             {"_id": "hoje"}, {"$set": {"hora_simulada": int(nova_hora)}}
         )
-        self.registrar_log(f"Relógio do sistema ajustado para {int(nova_hora):02d}:00.")
 
     def definir_vagas_extras(self, quantidade: int):
         self._db["configuracao_dia"].update_one(
@@ -545,17 +626,7 @@ class GestaoRefeitorio:
     def calcular_vagas_disponiveis(self) -> int:
         return self.contar_vagas_liberadas_bolsistas() + self.obter_vagas_extras()
 
-    def registrar_log(self, mensagem: str):
-        horario = datetime.now().strftime("%H:%M:%S")
-        self._db["configuracao_dia"].update_one(
-            {"_id": "hoje"},
-            {"$push": {"logs": {"$each": [f"[{horario}] {mensagem}"], "$slice": -12}}},
-        )
-
     def obter_dados_aluno(self, matricula: str) -> dict:
-        """
-        Retorna exclusivamente os dados coerentes com o perfil do aluno autenticado.
-        """
         painel = self.obter_painel_completo()
         usuario = Usuario.buscar_por_matricula(matricula)
         solicitacao_aluno = self._db["solicitacoes"].find_one(
@@ -572,15 +643,14 @@ class GestaoRefeitorio:
         painel["usuario_logado"] = usuario
         painel["solicitacao_aluno"] = solicitacao_aluno
         painel["posicao_espera"] = posicao_espera
+        painel["data_hoje"] = date.today().strftime("%Y-%m-%d")
         return painel
 
     def obter_painel_completo(self) -> dict:
-        """
-        Consulta o MongoDB para montar o estado completo do dia.
-        """
         config = self._db["configuracao_dia"].find_one({"_id": "hoje"})
         bolsistas = list(self._db["usuarios"].find({"perfil": "bolsista"}))
         nao_bolsistas = list(self._db["usuarios"].find({"perfil": "nao_bolsista"}))
+        servidores = list(self._db["usuarios"].find({"perfil": "nutricionista"}))
 
         aprovados = list(
             self._db["solicitacoes"].find({"status": "aprovado"}).sort("timestamp", 1)
@@ -601,7 +671,7 @@ class GestaoRefeitorio:
         vagas_totais = vagas_bolsistas + vagas_extras
 
         return {
-            "hora_simulada": config.get("hora_simulada", 9),
+            "hora_simulada": config.get("hora_simulada", 10),
             "vagas_bolsistas": vagas_bolsistas,
             "vagas_extras": vagas_extras,
             "vagas_totais": vagas_totais,
@@ -609,25 +679,18 @@ class GestaoRefeitorio:
             "refeicoes_semana": config.get("refeicoes_semana", []),
             "bolsistas": bolsistas,
             "nao_bolsistas": nao_bolsistas,
+            "servidores": servidores,
             "aprovados": aprovados,
             "espera": espera,
             "recusados": recusados,
-            "logs": list(reversed(config.get("logs", []))),
         }
 
     def resetar_dia(self):
-        """Reinicia o ciclo diário no MongoDB para demonstrações na banca."""
         self._db["usuarios"].update_many(
             {"perfil": "bolsista"}, {"$set": {"ausencia_informada": False}}
         )
         self._db["solicitacoes"].delete_many({})
         self._db["configuracao_dia"].update_one(
             {"_id": "hoje"},
-            {
-                "$set": {
-                    "hora_simulada": 9,
-                    "vagas_extras_nutri": 1,
-                    "logs": ["Novo dia iniciado (09:00) - Período de liberação dos bolsistas aberto."],
-                }
-            },
+            {"$set": {"hora_simulada": 9, "vagas_extras_nutri": 1}},
         )

@@ -2,33 +2,36 @@
 {% block title %}Administração da Nutrição • Refeitório IFPB{% endblock %}
 
 {% block content %}
-<!-- Bloco Superior: Configuração de Vagas Extras e Resumo Operacional -->
-<div class="card" style="margin-bottom: 1.5rem; border-top: 4px solid var(--ifpb-green);">
-  <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:1rem; margin-bottom:1rem;">
-    <div>
-      <h3>Gestão de Vagas Extras do Turno</h3>
-      <p class="card-subtitle" style="margin-bottom:0;">
-        Informe o quantitativo adicional de refeições preparadas. O sistema soma automaticamente às vagas liberadas pelos bolsistas.
-      </p>
-    </div>
-    <div class="metrics-pills">
-      <div class="pill">Liberadas por Bolsistas: {{ vagas_bolsistas }}</div>
-      <div class="pill">Extras da Nutrição: {{ vagas_extras }}</div>
-      <div class="pill" style="background:var(--ifpb-green-soft); color:var(--ifpb-green-dark); border-color:var(--ifpb-green);">
-        Total Disponível: {{ vagas_totais }}
+<!-- TÓPICO 1: GERENCIAMENTO DE LISTA AUTOMÁTICA (GERAÇÃO DE PDF EM 1 CLIQUE) + VAGAS EXTRAS -->
+<div class="grid-2" style="margin-bottom: 1.5rem;">
+  <div class="card" style="border-top: 4px solid var(--ifpb-green);">
+    <h3>Gestão de Vagas Extras do Turno</h3>
+    <p class="card-subtitle">
+      Total atual: <strong>{{ vagas_bolsistas }}</strong> liberadas por bolsistas + <strong>{{ vagas_extras }}</strong> extras = <strong>{{ vagas_totais }} fichas</strong>.
+    </p>
+
+    <form action="{{ url_for('nutri_definir_vagas') }}" method="POST" style="display:flex; gap:0.75rem; align-items:flex-end; flex-wrap:wrap;">
+      <div class="form-group" style="margin-bottom:0; flex:1; min-width:180px;">
+        <label for="vagas_extras">Quantidade de Vagas Extras</label>
+        <input type="number" id="vagas_extras" name="vagas_extras" min="0" value="{{ vagas_extras }}" required>
       </div>
-    </div>
+      <button type="submit" class="btn btn-primary" style="width:auto;">
+        Salvar Quantitativo
+      </button>
+    </form>
   </div>
 
-  <form action="{{ url_for('nutri_definir_vagas') }}" method="POST" style="display:flex; gap:0.75rem; align-items:flex-end; flex-wrap:wrap;">
-    <div class="form-group" style="margin-bottom:0; flex:1; min-width:220px; max-width:320px;">
-      <label for="vagas_extras">Quantidade de Vagas Extras</label>
-      <input type="number" id="vagas_extras" name="vagas_extras" min="0" value="{{ vagas_extras }}" required>
-    </div>
-    <button type="submit" class="btn btn-primary" style="width:auto;">
-      Salvar Quantitativo
-    </button>
-  </form>
+  <!-- Gerenciamento de Lista Automática (PDF) -->
+  <div class="card" style="border-top: 4px solid var(--ifpb-green-dark);">
+    <h3>Gerenciamento de Lista Automática (PDF)</h3>
+    <p class="card-subtitle">
+      Gere automaticamente a relação oficial de discentes bolsistas confirmados e não bolsistas aprovados para controle na portaria do refeitório.
+    </p>
+
+    <a href="{{ url_for('gerar_pdf_lista') }}" class="btn btn-secondary" style="width:100%; text-decoration:none;">
+      Gerar e Baixar Lista Oficial em PDF
+    </a>
+  </div>
 </div>
 
 <!-- Curadoria da Nutrição: Lista de Espera e Fichas Garantidas -->
@@ -45,7 +48,7 @@
           <div style="display:flex; justify-content:space-between; align-items:center;">
             <div>
               <strong>{{ loop.index }}º • {{ item.nome_aluno }}</strong>
-              <span style="font-size:0.82rem; color:var(--text-muted);">({{ item.matricula }})</span>
+              <span style="font-size:0.82rem; color:var(--text-muted);">({{ item.matricula }} • Data: {{ item.data_refeicao }})</span>
             </div>
             <span class="tag tag-bolsista">Lista de Espera</span>
           </div>
@@ -70,14 +73,14 @@
   <!-- Fichas Garantidas -->
   <div class="card">
     <h3>Fichas Garantidas ({{ aprovados|length }}/{{ vagas_totais }})</h3>
-    <p class="card-subtitle">Relação de discentes não bolsistas com ficha confirmada para o almoço.</p>
+    <p class="card-subtitle">Relação de discentes não bolsistas com ficha confirmada.</p>
 
     {% if aprovados %}
       {% for ap in aprovados %}
         <div class="list-item">
           <div>
             <strong>{{ ap.nome_aluno }}</strong>
-            <span style="font-size:0.82rem; color:var(--text-muted);">({{ ap.matricula }})</span>
+            <span style="font-size:0.82rem; color:var(--text-muted);">({{ ap.matricula }} • Data: {{ ap.data_refeicao }})</span>
             {% if ap.observacao_nutri %}
               <div style="font-size:0.78rem; color:var(--text-muted); margin-top:0.15rem;">
                 {{ ap.observacao_nutri }}
@@ -93,8 +96,8 @@
   </div>
 </div>
 
-<!-- Gestão Administrativa: Elegibilidade e Cadastro -->
-<div class="grid-2">
+<!-- Gestão Administrativa: Bloqueios, Cadastro de Discentes e Cadastro de Funcionários -->
+<div class="grid-2" style="margin-bottom: 1.5rem;">
   <div class="card">
     <h3>Controle de Elegibilidade (Bloqueios)</h3>
     <p class="card-subtitle">Discentes bloqueados são impedidos de solicitar refeição pela regra de negócio.</p>
@@ -154,6 +157,61 @@
         Cadastrar Discente
       </button>
     </form>
+  </div>
+</div>
+
+<!-- TÓPICO 3: CADASTRO DE OUTROS FUNCIONÁRIOS / SERVIDORES ADMINISTRATIVOS -->
+<div class="card">
+  <div class="grid-2">
+    <div>
+      <h3>Cadastro de Servidores / Funcionários (Acesso Admin)</h3>
+      <p class="card-subtitle">
+        Permite ao responsável autorizar o acesso administrativo de outros nutricionistas ou servidores do refeitório mediante login.
+      </p>
+
+      <form action="{{ url_for('cadastrar_funcionario') }}" method="POST">
+        <div class="form-group">
+          <label>SIAPE / Usuário de Acesso</label>
+          <input type="text" name="matricula" placeholder="Ex: SIAPE102" required>
+        </div>
+
+        <div class="form-group">
+          <label>Nome do Servidor(a)</label>
+          <input type="text" name="nome" placeholder="Ex: Dr. Carlos Eduardo" required>
+        </div>
+
+        <div class="form-group">
+          <label>Registro Profissional / Cargo</label>
+          <input type="text" name="crn" placeholder="Ex: CRN-6 5510 ou Assistente de Alunos" required>
+        </div>
+
+        <div class="form-group">
+          <label>Senha de Acesso</label>
+          <input type="text" name="senha" placeholder="Defina uma senha" required>
+        </div>
+
+        <button type="submit" class="btn btn-secondary" style="width:100%;">
+          Autorizar Acesso de Funcionário
+        </button>
+      </form>
+    </div>
+
+    <div>
+      <h3>Servidores com Acesso Autorizado</h3>
+      <p class="card-subtitle">Equipe cadastrada no MongoDB com permissão administrativa.</p>
+
+      {% for srv in servidores %}
+        <div class="list-item">
+          <div>
+            <strong>{{ srv.nome }}</strong>
+            <div style="font-size:0.8rem; color:var(--text-muted);">
+              Login: {{ srv.matricula }} • {{ srv.crn }}
+            </div>
+          </div>
+          <span class="tag tag-ok">Administrador</span>
+        </div>
+      {% endfor %}
+    </div>
   </div>
 </div>
 {% endblock %}
