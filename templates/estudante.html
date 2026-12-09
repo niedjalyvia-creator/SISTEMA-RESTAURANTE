@@ -1,36 +1,36 @@
 {% extends "base.html" %}
-{% block title %}Portal do Estudante • SaborCampus{% endblock %}
+{% block title %}Portal do Discente • Refeitório IFPB{% endblock %}
 
 {% block content %}
-<!-- CENÁRIO DO RESTAURANTE: ESTADO DA FILA RUMO À FICHA -->
+<!-- PAINEL DO REFEITÓRIO: ESTADO DA FILA RUMO AO GUICHÊ DE FICHAS -->
 <section class="restaurant-stage">
   <div class="stage-header">
     <div class="stage-title">
-      <h2>🏛️ Estado da Fila — Caminho até a Ficha</h2>
-      <p>Acompanhe em tempo real a distribuição das fichas e sua posição rumo ao balcão.</p>
+      <h2>Acompanhamento da Fila — Guichê de Refeições</h2>
+      <p>Visualização em tempo real das fichas disponíveis e da ordem de atendimento rumo ao balcão.</p>
     </div>
     <div class="metrics-pills">
-      <div class="pill">♻️ Vagas Liberadas: {{ vagas_bolsistas }}</div>
-      <div class="pill">➕ Vagas Extras: {{ vagas_extras }}</div>
-      <div class="pill">🎟️ Total Disponível: {{ vagas_totais }}</div>
+      <div class="pill">Vagas Liberadas (Bolsistas): {{ vagas_bolsistas }}</div>
+      <div class="pill">Vagas Extras (Nutrição): {{ vagas_extras }}</div>
+      <div class="pill">Total de Fichas: {{ vagas_totais }}</div>
     </div>
   </div>
 
   <div class="corridor-track">
     <div class="queue-lanes">
-      <!-- Faixa 1: Estudantes com Ficha Garantida -->
+      <!-- Faixa 1: Discentes com Ficha Garantida -->
       <div class="lane-approved">
-        <div class="lane-label">✅ Com Ficha Garantida ({{ aprovados|length }}/{{ vagas_totais }})</div>
+        <div class="lane-label">Fichas Garantidas ({{ aprovados|length }}/{{ vagas_totais }})</div>
         <div class="characters-row">
           {% if aprovados %}
             {% for aluno in aprovados %}
               <div class="character-card has-ticket">
                 <div class="avatar-figure">🧑‍🎓</div>
                 <div class="char-name" title="{{ aluno.nome_aluno }}">
-                  {{ "VOCÊ (" + aluno.nome_aluno + ")" if aluno.matricula == usuario_logado.matricula else aluno.nome_aluno }}
+                  {{ "Você (" + aluno.nome_aluno + ")" if aluno.matricula == usuario_logado.matricula else aluno.nome_aluno }}
                 </div>
                 <span class="char-step">
-                  {% if aluno.promovido_por_prioridade %}⭐ Aprovado Nutri{% else %}🎟️ Ficha Pronta{% endif %}
+                  {% if aluno.promovido_por_prioridade %}Prioridade Nutrição{% else %}Ficha Liberada{% endif %}
                 </span>
                 <div class="proximity-bar">
                   <div class="proximity-fill" data-width="100"></div>
@@ -38,14 +38,14 @@
               </div>
             {% endfor %}
           {% else %}
-            <p style="font-size:0.88rem; color:#64748b;">Nenhuma ficha retirada por não bolsistas ainda.</p>
+            <p style="font-size:0.85rem; color:var(--text-muted);">Nenhuma ficha atribuída a não bolsistas até o momento.</p>
           {% endif %}
         </div>
       </div>
 
       <!-- Faixa 2: Lista de Espera -->
       <div class="lane-waitlist">
-        <div class="lane-label">⏳ Lista de Espera (Quanto mais à direita, mais perto da ficha)</div>
+        <div class="lane-label">Lista de Espera (Quanto mais à direita, mais próximo do guichê)</div>
         <div class="characters-row">
           {% if espera %}
             {% set total_espera = espera|length %}
@@ -55,7 +55,7 @@
               <div class="character-card in-line">
                 <div class="avatar-figure">🚶</div>
                 <div class="char-name" title="{{ aluno.nome_aluno }}">
-                  {{ "VOCÊ (" + aluno.nome_aluno + ")" if aluno.matricula == usuario_logado.matricula else aluno.nome_aluno }}
+                  {{ "Você (" + aluno.nome_aluno + ")" if aluno.matricula == usuario_logado.matricula else aluno.nome_aluno }}
                 </div>
                 <span class="char-step">{{ posicao }}º na espera</span>
                 <div class="proximity-bar">
@@ -64,19 +64,19 @@
               </div>
             {% endfor %}
           {% else %}
-            <p style="font-size:0.88rem; color:#64748b;">Lista de espera vazia no momento.</p>
+            <p style="font-size:0.85rem; color:var(--text-muted);">Lista de espera vazia no momento.</p>
           {% endif %}
         </div>
       </div>
     </div>
 
-    <!-- Balcão da Ficha -->
+    <!-- Guichê de Retirada da Ficha -->
     <div class="ticket-booth">
-      <div class="booth-icon">🎟️🍱</div>
-      <h3>Balcão da Ficha</h3>
+      <div class="booth-icon">🎟️</div>
+      <h3>Guichê de Fichas</h3>
       <p>
         {% if vagas_restantes > 0 %}
-          {{ vagas_restantes }} ficha(s) imediata(s) disponível(is)!
+          {{ vagas_restantes }} ficha(s) imediata(s) disponível(is)
         {% else %}
           Fichas imediatas esgotadas (Lista de Espera)
         {% endif %}
@@ -85,83 +85,83 @@
   </div>
 </section>
 
-<!-- BLOCO COERENTE COM O PERFIL DO ALUNO LOGADO -->
+<!-- BLOCO DE AÇÕES DO PERFIL DO DISCENTE E CARDÁPIO SEMANAL -->
 <div class="grid-2">
-  <!-- Card 1: Minha Situação e Ação Exclusiva do Perfil -->
+  <!-- Card 1: Situação Individual -->
   <div class="card">
     {% if usuario_logado.perfil == 'bolsista' %}
-      <h3>🎓 Meu Benefício (Estudante Bolsista)</h3>
+      <h3>Benefício Alimentação (Discente Bolsista)</h3>
       <p class="card-subtitle">
-        Você possui direito garantido ao almoço diário. Caso não vá almoçar hoje, cancele sua refeição <strong>antes das 10h</strong> para evitar desperdício.
+        Você possui direito diário garantido. Caso não utilize a refeição hoje, informe sua ausência <strong>antes das 10h</strong> para evitar desperdício.
       </p>
 
-      <div class="list-item" style="margin-bottom:1.2rem;">
+      <div class="list-item" style="margin-bottom:1.15rem;">
         <div>
-          <strong>Status da Refeição de Hoje:</strong>
-          <div style="font-size:0.85rem; color:#64748b;">Matrícula: {{ usuario_logado.matricula }}</div>
+          <strong>Situação da Refeição Hoje</strong>
+          <div style="font-size:0.82rem; color:var(--text-muted);">Matrícula: {{ usuario_logado.matricula }}</div>
         </div>
         {% if usuario_logado.ausencia_informada %}
-          <span class="tag tag-blocked">Refeição Cancelada (Vaga Liberada)</span>
+          <span class="tag tag-blocked">Refeição Cancelada</span>
         {% else %}
-          <span class="tag tag-ok">Refeição Confirmada 🍽️</span>
+          <span class="tag tag-ok">Refeição Confirmada</span>
         {% endif %}
       </div>
 
       {% if not usuario_logado.ausencia_informada %}
         <form action="{{ url_for('acao_estudante') }}" method="POST">
           <button type="submit" class="btn btn-danger" style="width:100%;">
-            ❌ Cancelar Refeição de Hoje (Liberar Vaga)
+            Cancelar Refeição de Hoje (Liberar Vaga)
           </button>
         </form>
       {% endif %}
 
     {% else %}
-      <h3>🎟️ Minha Solicitação (Não Bolsista)</h3>
+      <h3>Solicitação de Refeição (Não Bolsista)</h3>
       <p class="card-subtitle">
-        A partir das <strong>10h</strong>, você pode solicitar sua ficha de almoço. Se as vagas imediatas acabarem, você entra na lista de espera.
+        A partir das <strong>10h</strong>, você pode solicitar uma ficha. Caso o limite imediato seja atingido, sua inscrição entra na lista de espera.
       </p>
 
-      <div class="list-item" style="margin-bottom:1.2rem;">
+      <div class="list-item" style="margin-bottom:1.15rem;">
         <div>
-          <strong>Situação Atual:</strong>
-          <div style="font-size:0.85rem; color:#64748b;">Matrícula: {{ usuario_logado.matricula }}</div>
+          <strong>Situação da Solicitação</strong>
+          <div style="font-size:0.82rem; color:var(--text-muted);">Matrícula: {{ usuario_logado.matricula }}</div>
         </div>
         {% if usuario_logado.bloqueado %}
           <span class="tag tag-blocked">Matrícula Bloqueada</span>
         {% elif solicitacao_aluno %}
           {% if solicitacao_aluno.status == 'aprovado' %}
-            <span class="tag tag-ok">Ficha Garantida! 🎟️</span>
+            <span class="tag tag-ok">Ficha Garantida</span>
           {% elif solicitacao_aluno.status == 'espera' %}
-            <span class="tag tag-bolsista">Na Espera ({{ posicao_espera }}º lugar)</span>
+            <span class="tag tag-bolsista">Lista de Espera ({{ posicao_espera }}º lugar)</span>
           {% else %}
             <span class="tag tag-blocked">Solicitação Substituída</span>
           {% endif %}
         {% else %}
-          <span class="tag tag-bolsista">Nenhuma solicitação hoje</span>
+          <span class="tag tag-bolsista">Sem solicitação hoje</span>
         {% endif %}
       </div>
 
       <form action="{{ url_for('acao_estudante') }}" method="POST">
         <button type="submit" class="btn btn-primary">
-          🍽️ Solicitar Ficha de Almoço
+          Solicitar Ficha de Almoço
         </button>
       </form>
     {% endif %}
   </div>
 
-  <!-- Card 2: Lista de Refeições da Semana (Cardápio do Refeitório) -->
+  <!-- Card 2: Lista de Refeições da Semana -->
   <div class="card">
-    <h3>📋 Lista de Refeições da Semana</h3>
-    <p class="card-subtitle">Confira o cardápio planejado pela equipe de nutrição do campus.</p>
+    <h3>Cardápio Semanal do Refeitório</h3>
+    <p class="card-subtitle">Planejamento alimentar elaborado pela equipe de Nutrição do IFPB.</p>
 
     {% for refeicao in refeicoes_semana %}
-      <div class="list-item" style="flex-direction:column; align-items:flex-start; gap:0.25rem;">
-        <div style="display:flex; justify-content:space-between; width:100%;">
-          <strong style="color:#ea580c;">{{ refeicao.dia }}</strong>
+      <div class="list-item" style="flex-direction:column; align-items:flex-start; gap:0.2rem;">
+        <div style="display:flex; justify-content:space-between; width:100%; align-items:center;">
+          <strong style="color:var(--ifpb-green-dark); font-size:0.86rem;">{{ refeicao.dia }}</strong>
           <span class="tag tag-ok">Sobremesa: {{ refeicao.sobremesa }}</span>
         </div>
-        <div style="font-weight:700; font-size:0.92rem;">{{ refeicao.prato }}</div>
-        <div style="font-size:0.82rem; color:#64748b;">{{ refeicao.acompanhamentos }}</div>
+        <div style="font-weight:600; font-size:0.9rem;">{{ refeicao.prato }}</div>
+        <div style="font-size:0.8rem; color:var(--text-muted);">{{ refeicao.acompanhamentos }}</div>
       </div>
     {% endfor %}
   </div>

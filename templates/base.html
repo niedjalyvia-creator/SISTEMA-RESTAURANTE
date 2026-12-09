@@ -3,31 +3,37 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>{% block title %}SaborCampus — Controle de Almoços{% endblock %}</title>
+  <title>{% block title %}SIGA-Refeitório • IFPB{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
 </head>
 <body>
-  <!-- Cabeçalho Principal -->
+  <!-- Cabeçalho Institucional IFPB -->
   <header class="topbar">
     <div class="brand">
-      <div class="brand-icon">🍽️</div>
+      <!-- Marca geométrica inspirada nos Institutos Federais -->
+      <div class="ifpb-mark" aria-hidden="true">
+        <span class="dot-red"></span><span></span><span></span>
+        <span></span><span></span><span class="empty"></span>
+        <span></span><span></span><span></span>
+        <span></span><span></span><span class="empty"></span>
+      </div>
       <div>
-        <h1>SaborCampus</h1>
-        <span>Sistema Inteligente de Distribuição de Fichas • MongoDB + POO</span>
+        <h1>Instituto Federal da Paraíba — IFPB</h1>
+        <small>Sistema de Controle e Distribuição de Refeições • Coordenação de Assistência Estudantil</small>
       </div>
     </div>
 
     {% if session.get('matricula') %}
     <div style="display:flex; align-items:center; gap:0.85rem; flex-wrap:wrap;">
       <div style="text-align:right;">
-        <div style="font-weight:700; font-size:0.92rem;">{{ session.get('nome') }}</div>
-        <div style="font-size:0.75rem; color:#94a3b8; text-transform:uppercase;">
+        <div style="font-weight:600; font-size:0.9rem;">{{ session.get('nome') }}</div>
+        <div style="font-size:0.74rem; color:#d8f3dc;">
           {% if session.get('perfil') == 'nutricionista' %}
-            🩺 Administradora (Nutricionista)
+            Setor de Nutrição / Administração
           {% elif session.get('perfil') == 'bolsista' %}
-            🎓 Estudante Bolsista
+            Discente Bolsista • Matrícula {{ session.get('matricula') }}
           {% else %}
-            🎓 Estudante Não Bolsista
+            Discente Não Bolsista • Matrícula {{ session.get('matricula') }}
           {% endif %}
         </div>
       </div>
@@ -39,15 +45,15 @@
   </header>
 
   {% if session.get('matricula') %}
-  <!-- Barra de Controle do Relógio do Refeitório (Regra das 10h) -->
+  <!-- Barra de Controle Operacional de Horário (Regra das 10h) -->
   <section class="clock-bar">
     <div class="clock-status">
-      <span>🕒 Horário do Refeitório:</span>
+      <span>Horário Operacional:</span>
       <span class="badge-time">{{ "%02d:00"|format(hora_simulada) }}</span>
       {% if hora_simulada < 10 %}
-        <span class="badge-phase phase-pre">Antes das 10h • Bolsistas podem cancelar refeição</span>
+        <span class="badge-phase phase-pre">Período Pré-10h • Liberação de vagas por bolsistas</span>
       {% else %}
-        <span class="badge-phase phase-open">A partir das 10h • Solicitações abertas para Não Bolsistas</span>
+        <span class="badge-phase phase-open">A partir das 10h • Solicitações abertas para não bolsistas</span>
       {% endif %}
     </div>
 
@@ -62,7 +68,7 @@
       </form>
       {% if session.get('perfil') == 'nutricionista' %}
       <form action="{{ url_for('resetar_sistema') }}" method="POST" style="display:inline;">
-        <button type="submit" class="btn btn-sm btn-outline">🔄 Reiniciar Dia</button>
+        <button type="submit" class="btn btn-sm btn-outline">Reiniciar Turno</button>
       </form>
       {% endif %}
     </div>
@@ -75,7 +81,6 @@
         <div class="flash-container">
           {% for category, message in messages %}
             <div class="flash {{ category }}">
-              <span>{% if category == 'sucesso' %}✅{% else %}⚠️{% endif %}</span>
               <span>{{ message }}</span>
             </div>
           {% endfor %}
@@ -85,5 +90,10 @@
 
     {% block content %}{% endblock %}
   </main>
+
+  <footer class="footer-ifpb">
+    <span>IFPB • Ministério da Educação — Protótipo de Gestão do Refeitório Estudantil</span>
+    <span>Arquitetura: Python (POO) + Flask + MongoDB</span>
+  </footer>
 </body>
 </html>
