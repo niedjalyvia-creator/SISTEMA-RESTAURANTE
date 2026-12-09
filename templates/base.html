@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}SaborCampus — Controle de Almoços{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/estilo.css') }}">
+</head>
+<body>
+  <!-- Cabeçalho Principal com Separação Clara de Perfis -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon">🍽️</div>
+      <div>
+        <h1>SaborCampus</h1>
+        <span>Sistema Inteligente de Distribuição de Fichas • MongoDB + POO</span>
+      </div>
+    </div>
+
+    <nav class="nav-roles">
+      <a href="{{ url_for('area_estudante') }}"
+         class="nav-link {% if request.endpoint == 'area_estudante' %}active{% endif %}">
+        🎓 Portal do Estudante
+      </a>
+      <a href="{{ url_for('area_nutricionista') }}"
+         class="nav-link {% if request.endpoint == 'area_nutricionista' %}active{% endif %}">
+        🩺 Painel da Nutricionista
+      </a>
+    </nav>
+  </header>
+
+  <!-- Barra de Controle do Relógio do Refeitório (Regra das 10h) -->
+  <section class="clock-bar">
+    <div class="clock-status">
+      <span>🕒 Horário do Refeitório:</span>
+      <span class="badge-time">{{ "%02d:00"|format(hora_simulada) }}</span>
+      {% if hora_simulada < 10 %}
+        <span class="badge-phase phase-pre">Antes das 10h • Bolsistas podem liberar prato</span>
+      {% else %}
+        <span class="badge-phase phase-open">A partir das 10h • Solicitações abertas para Não Bolsistas</span>
+      {% endif %}
+    </div>
+
+    <div class="clock-controls">
+      <form action="{{ url_for('alterar_hora') }}" method="POST" style="display:inline;">
+        <input type="hidden" name="hora_simulada" value="9">
+        <button type="submit" class="btn btn-sm btn-outline">Simular 09:00</button>
+      </form>
+      <form action="{{ url_for('alterar_hora') }}" method="POST" style="display:inline;">
+        <input type="hidden" name="hora_simulada" value="10">
+        <button type="submit" class="btn btn-sm btn-secondary">Simular 10:00</button>
+      </form>
+      <form action="{{ url_for('resetar_sistema') }}" method="POST" style="display:inline;">
+        <button type="submit" class="btn btn-sm btn-outline">🔄 Reiniciar Dia</button>
+      </form>
+    </div>
+  </section>
+
+  <main class="container">
+    <!-- Mensagens de feedback e exceções customizadas -->
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        <div class="flash-container">
+          {% for category, message in messages %}
+            <div class="flash {{ category }}">
+              <span>{% if category == 'sucesso' %}✅{% else %}⚠️{% endif %}</span>
+              <span>{{ message }}</span>
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endwith %}
+
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

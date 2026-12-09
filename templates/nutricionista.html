@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% block title %}Painel da Nutricionista • SaborCampus{% endblock %}
+
+{% block content %}
+<div class="grid-2" style="margin-bottom: 1.5rem;">
+  <!-- Configuração de Vagas Extras -->
+  <div class="card">
+    <h3>🥗 Vagas Extras do Dia (Nutricionista)</h3>
+    <p class="card-subtitle">
+      Soma-se às <strong>{{ vagas_bolsistas }}</strong> vagas liberadas pelos bolsistas para formar o total de <strong>{{ vagas_totais }}</strong> fichas imediatas.
+    </p>
+
+    <form action="{{ url_for('nutri_definir_vagas') }}" method="POST">
+      <div class="form-group">
+        <label for="vagas_extras">Quantidade de Vagas Extras Preparadas:</label>
+        <input type="number" id="vagas_extras" name="vagas_extras" min="0" value="{{ vagas_extras }}" required>
+      </div>
+      <button type="submit" class="btn btn-primary">Atualizar Vagas Extras</button>
+    </form>
+  </div>
+
+  <!-- Registro de Auditoria em Tempo Real (MongoDB) -->
+  <div class="card">
+    <h3>📋 Histórico de Eventos (MongoDB)</h3>
+    <p class="card-subtitle">Auditoria das operações realizadas pelas classes de domínio.</p>
+    <div class="log-box">
+      {% for log in logs %}
+        <div>{{ log }}</div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<!-- Curadoria da Nutricionista: Promover da Lista de Espera / Substituir Vaga -->
+<div class="grid-2" style="margin-bottom: 1.5rem;">
+  <div class="card">
+    <h3>⏳ Lista de Espera (Autonomia da Nutricionista)</h3>
+    <p class="card-subtitle">
+      A nutricionista pode promover um estudante da lista de espera, substituindo alguém já aprovado ou ocupando uma vaga livre.
+    </p>
+
+    {% if espera %}
+      {% for item in espera %}
+        <div class="list-item" style="flex-direction: column; align-items: stretch;">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <div>
+              <strong>{{ loop.index }}º • {{ item.nome_aluno }}</strong> ({{ item.matricula }})
+            </div>
+            <span class="tag tag-bolsista">Na Espera</span>
+          </div>
+
+          <form action="{{ url_for('nutri_promover') }}" method="POST" style="display:flex; gap:0.5rem; flex-wrap:wrap; margin-top:0.5rem;">
+            <input type="hidden" name="id_espera" value="{{ item.id_str }}">
+            <select name="id_recusar" style="flex:1; min-width:190px;">
+              <option value="">-- Aprovar usando vaga livre --</option>
+              {% for ap in aprovados %}
+                <option value="{{ ap.id_str }}">Substituir: {{ ap.nome_aluno }} ({{ ap.matricula }})</option>
+              {% endfor %}
+            </select>
+            <button type="submit" class="btn btn-sm btn-secondary">⭐ Promover para Ficha</button>
+          </form>
+        </div>
+      {% endfor %}
+    {% else %}
+      <p style="color:#64748b; font-size:0.9rem;">Nenhum estudante aguardando na lista de espera.</p>
+    {% endif %}
+  </div>
+
+  <!-- Estudantes Atualmente com Ficha Garantida -->
+  <div class="card">
+    <h3>🎟️ Fichas Garantidas no Momento ({{ aprovados|length }}/{{ vagas_totais }})</h3>
+    <p class="card-subtitle">Estudantes não bolsistas atualmente aprovados para o almoço.</p>
+
+    {% if aprovados %}
+      {% for ap in aprovados %}
+        <div class="list-item">
+          <div>
+            <strong>{{ ap.nome_aluno }}</strong> ({{ ap.matricula }})
+            {% if ap.observacao_nutri %}
+              <div style="font-size:0.78rem; color:#64748b;">
+                <em>{{ ap.observacao_nutri }}</em>
+              </div>
+            {% endif %}
+          </div>
+          <span class="tag tag-ok">Aprovado</span>
+        </div>
+      {% endfor %}
+    {% else %}
+      <p style="color:#64748b; font-size:0.9rem;">Nenhuma ficha distribuída para não bolsistas ainda.</p>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Controle de Bloqueios dos Estudantes Não Bolsistas -->
+<div class="card">
+  <h3>🚫 Controle de Elegibilidade / Bloqueio de Estudantes</h3>
+  <p class="card-subtitle">Estudantes bloqueados são impedidos pela exceção <code>AlunoBloqueadoError</code> ao solicitar almoço.</p>
+
+  {% for nb in nao_bolsistas %}
+    <div class="list-item">
+      <div>
+        <strong>{{ nb.nome }}</strong> (Matrícula: {{ nb.matricula }})
+      </div>
+      <div style="display:flex; align-items:center; gap:0.6rem;">
+        {% if nb.bloqueado %}
+          <span class="tag tag-blocked">Bloqueado</span>
+        {% else %}
+          <span class="tag tag-ok">Liberado</span>
+        {% endif %}
+        <form action="{{ url_for('nutri_alternar_bloqueio') }}" method="POST">
+          <input type="hidden" name="matricula" value="{{ nb.matricula }}">
+          <button type="submit" class="btn btn-sm {{ 'btn-secondary' if nb.bloqueado else 'btn-danger' }}">
+            {{ 'Desbloquear' if nb.bloqueado else 'Bloquear' }}
+          </button>
+        </form>
+      </div>
+    </div>
+  {% endfor %}
+</div>
+{% endblock %}
