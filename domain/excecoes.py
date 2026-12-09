@@ -9,6 +9,11 @@ class ErroRefeitorio(Exception):
     pass
 
 
+class AutenticacaoError(ErroRefeitorio):
+    """Lançada quando matrícula ou senha são inválidas."""
+    pass
+
+
 class HorarioInvalidoError(ErroRefeitorio):
     """Lançada quando uma ação é tentada fora da janela de horário permitida."""
     pass

@@ -91,30 +91,66 @@
   </div>
 </div>
 
-<!-- Controle de Bloqueios dos Estudantes Não Bolsistas -->
-<div class="card">
-  <h3>🚫 Controle de Elegibilidade / Bloqueio de Estudantes</h3>
-  <p class="card-subtitle">Estudantes bloqueados são impedidos pela exceção <code>AlunoBloqueadoError</code> ao solicitar almoço.</p>
+<!-- Gestão Administrativa: Bloqueios e Cadastro de Novos Estudantes -->
+<div class="grid-2">
+  <div class="card">
+    <h3>🚫 Controle de Elegibilidade / Bloqueio</h3>
+    <p class="card-subtitle">Estudantes bloqueados são impedidos pela exceção <code>AlunoBloqueadoError</code>.</p>
 
-  {% for nb in nao_bolsistas %}
-    <div class="list-item">
-      <div>
-        <strong>{{ nb.nome }}</strong> (Matrícula: {{ nb.matricula }})
+    {% for nb in nao_bolsistas %}
+      <div class="list-item">
+        <div>
+          <strong>{{ nb.nome }}</strong> (Matrícula: {{ nb.matricula }})
+        </div>
+        <div style="display:flex; align-items:center; gap:0.6rem;">
+          {% if nb.bloqueado %}
+            <span class="tag tag-blocked">Bloqueado</span>
+          {% else %}
+            <span class="tag tag-ok">Liberado</span>
+          {% endif %}
+          <form action="{{ url_for('nutri_alternar_bloqueio') }}" method="POST">
+            <input type="hidden" name="matricula" value="{{ nb.matricula }}">
+            <button type="submit" class="btn btn-sm {{ 'btn-secondary' if nb.bloqueado else 'btn-danger' }}">
+              {{ 'Desbloquear' if nb.bloqueado else 'Bloquear' }}
+            </button>
+          </form>
+        </div>
       </div>
-      <div style="display:flex; align-items:center; gap:0.6rem;">
-        {% if nb.bloqueado %}
-          <span class="tag tag-blocked">Bloqueado</span>
-        {% else %}
-          <span class="tag tag-ok">Liberado</span>
-        {% endif %}
-        <form action="{{ url_for('nutri_alternar_bloqueio') }}" method="POST">
-          <input type="hidden" name="matricula" value="{{ nb.matricula }}">
-          <button type="submit" class="btn btn-sm {{ 'btn-secondary' if nb.bloqueado else 'btn-danger' }}">
-            {{ 'Desbloquear' if nb.bloqueado else 'Bloquear' }}
-          </button>
-        </form>
+    {% endfor %}
+  </div>
+
+  <div class="card">
+    <h3>➕ Cadastrar Novo Estudante</h3>
+    <p class="card-subtitle">Cadastro administrativo de alunos bolsistas ou não bolsistas no MongoDB.</p>
+
+    <form action="{{ url_for('cadastrar_aluno') }}" method="POST">
+      <div class="form-group">
+        <label>Matrícula:</label>
+        <input type="text" name="matricula" placeholder="Ex: 2026305" required>
       </div>
-    </div>
-  {% endfor %}
+
+      <div class="form-group">
+        <label>Nome Completo:</label>
+        <input type="text" name="nome" placeholder="Ex: Ana Clara Silva" required>
+      </div>
+
+      <div class="form-group">
+        <label>Senha de Acesso:</label>
+        <input type="text" name="senha" value="1234" required>
+      </div>
+
+      <div class="form-group">
+        <label>Perfil no Refeitório:</label>
+        <select name="tipo">
+          <option value="nao_bolsista">Aluno Não Bolsista</option>
+          <option value="bolsista">Aluno Bolsista</option>
+        </select>
+      </div>
+
+      <button type="submit" class="btn btn-secondary" style="width:100%;">
+        Salvar Estudante no MongoDB
+      </button>
+    </form>
+  </div>
 </div>
 {% endblock %}

@@ -4,7 +4,7 @@ Contém:
 - Classe Abstrata (ABC e @abstractmethod)
 - Superclasse Usuario e Subclasses AlunoBolsista, AlunoNaoBolsista e Nutricionista
 - Encapsulamento com atributos protegidos/privados, @property e setters
-- Composição/Agregação com a classe GestaoRefeitorio
+- Autenticação encapsulada na hierarquia de Usuario
 - Operações e consultas MongoDB diretamente dentro das classes (sem estado em memória)
 """
 from abc import ABC, abstractmethod
@@ -12,6 +12,7 @@ from datetime import datetime
 from bson import ObjectId
 from database.conexao import ConexaoMongo
 from domain.excecoes import (
+    AutenticacaoError,
     HorarioInvalidoError,
     AlunoBloqueadoError,
     SolicitacaoDuplicadaError,
@@ -40,18 +41,19 @@ class EntidadePersistente(ABC):
 
 class Usuario(EntidadePersistente, ABC):
     """
-    Superclasse abstrata que representa qualquer usuário do SaborCampus.
+    Superclasse abstrata que representa qualquer usuário autenticado no SaborCampus.
     """
 
-    def __init__(self, matricula: str, nome: str, perfil: str):
+    def __init__(self, matricula: str, nome: str, senha: str, perfil: str):
         super().__init__()
         self._matricula = ""
         self._nome = ""
+        self._senha = ""
         self._perfil = perfil
 
-        # Uso dos setters para garantir validação desde a instanciação
         self.matricula = matricula
         self.nome = nome
+        self.senha = senha
 
     @property
     def matricula(self) -> str:
@@ -74,8 +76,22 @@ class Usuario(EntidadePersistente, ABC):
         self._nome = valor.strip()
 
     @property
+    def senha(self) -> str:
+        return self._senha
+
+    @senha.setter
+    def senha(self, valor: str):
+        if not valor or len(str(valor).strip()) < 3:
+            raise ValidacaoDadosError("A senha deve ter pelo menos 3 caracteres.")
+        self._senha = str(valor).strip()
+
+    @property
     def perfil(self) -> str:
         return self._perfil
+
+    @property
+    def is_admin(self) -> bool:
+        return self._perfil == "nutricionista"
 
     @abstractmethod
     def executar_acao_diaria(self, refeitorio: "GestaoRefeitorio", **kwargs) -> str:
@@ -97,8 +113,19 @@ class Usuario(EntidadePersistente, ABC):
         return {
             "matricula": self._matricula,
             "nome": self._nome,
+            "senha": self._senha,
             "perfil": self._perfil,
         }
+
+    @classmethod
+    def autenticar(cls, matricula: str, senha: str) -> "Usuario":
+        """
+        Verifica credenciais no MongoDB e retorna a instância polimórfica correspondente.
+        """
+        usuario = cls.buscar_por_matricula(matricula)
+        if not usuario or usuario.senha != str(senha).strip():
+            raise AutenticacaoError("Matrícula ou senha inválidos. Tente novamente.")
+        return usuario
 
     @classmethod
     def buscar_por_matricula(cls, matricula: str):
@@ -111,22 +138,26 @@ class Usuario(EntidadePersistente, ABC):
             return None
 
         perfil = doc.get("perfil")
+        senha = doc.get("senha", "1234")
         if perfil == "bolsista":
             return AlunoBolsista(
                 matricula=doc["matricula"],
                 nome=doc["nome"],
+                senha=senha,
                 ausencia_informada=doc.get("ausencia_informada", False),
             )
         elif perfil == "nao_bolsista":
             return AlunoNaoBolsista(
                 matricula=doc["matricula"],
                 nome=doc["nome"],
+                senha=senha,
                 bloqueado=doc.get("bloqueado", False),
             )
         elif perfil == "nutricionista":
             return Nutricionista(
                 matricula=doc["matricula"],
                 nome=doc["nome"],
+                senha=senha,
                 crn=doc.get("crn", "CRN-0000"),
             )
         return None
@@ -135,11 +166,17 @@ class Usuario(EntidadePersistente, ABC):
 class AlunoBolsista(Usuario):
     """
     Subclasse para estudantes bolsistas com refeição garantida.
-    Pode informar ausência antes das 10h para liberar vaga sem desperdício.
+    Pode cancelar a refeição (informar ausência) antes das 10h para liberar vaga.
     """
 
-    def __init__(self, matricula: str, nome: str, ausencia_informada: bool = False):
-        super().__init__(matricula, nome, perfil="bolsista")
+    def __init__(
+        self,
+        matricula: str,
+        nome: str,
+        senha: str = "1234",
+        ausencia_informada: bool = False,
+    ):
+        super().__init__(matricula, nome, senha, perfil="bolsista")
         self._ausencia_informada = bool(ausencia_informada)
 
     @property
@@ -152,25 +189,25 @@ class AlunoBolsista(Usuario):
 
     def executar_acao_diaria(self, refeitorio: "GestaoRefeitorio", **kwargs) -> str:
         """
-        Regra de Negócio: Bolsista informa ausência apenas ANTES das 10h.
+        Regra de Negócio: Bolsista cancela sua refeição (avisa ausência) apenas ANTES das 10h.
         """
         hora_atual = refeitorio.obter_hora_sistema()
         if hora_atual >= 10:
             raise HorarioInvalidoError(
-                f"Prazo encerrado! O aviso de ausência só é permitido antes das 10h (Horário atual: {hora_atual:02d}h)."
+                f"Prazo encerrado! O cancelamento da refeição só é permitido antes das 10h (Horário atual: {hora_atual:02d}h)."
             )
 
         if self._ausencia_informada:
             raise SolicitacaoDuplicadaError(
-                "Você já informou sua ausência hoje. Sua vaga já foi disponibilizada!"
+                "Você já cancelou sua refeição de hoje. Sua vaga já foi disponibilizada!"
             )
 
         self.ausencia_informada = True
         self.salvar()
         refeitorio.registrar_log(
-            f"Bolsista {self.nome} ({self.matricula}) liberou 1 vaga antes das 10h."
+            f"Bolsista {self.nome} ({self.matricula}) cancelou a refeição antes das 10h e liberou 1 vaga."
         )
-        return f"Obrigado, {self.nome}! Sua ausência foi registrada e 1 prato foi liberado para o pool das 10h."
+        return f"Refeição cancelada com sucesso, {self.nome}! Sua vaga foi liberada para outro colega."
 
     def to_dict(self) -> dict:
         dados = super().to_dict()
@@ -187,9 +224,10 @@ class AlunoNaoBolsista(Usuario):
         self,
         matricula: str,
         nome: str,
+        senha: str = "1234",
         bloqueado: bool = False,
     ):
-        super().__init__(matricula, nome, perfil="nao_bolsista")
+        super().__init__(matricula, nome, senha, perfil="nao_bolsista")
         self._bloqueado = bool(bloqueado)
 
     @property
@@ -216,7 +254,7 @@ class AlunoNaoBolsista(Usuario):
 
         if self._bloqueado:
             raise AlunoBloqueadoError(
-                f"Acesso negado: o estudante {self.nome} possui bloqueio ativo no refeitório."
+                f"Acesso negado: sua matrícula ({self.matricula}) possui bloqueio ativo no refeitório."
             )
 
         colecao_pedidos = self._db["solicitacoes"]
@@ -259,11 +297,18 @@ class AlunoNaoBolsista(Usuario):
 
 class Nutricionista(Usuario):
     """
-    Subclasse administradora com autonomia para abrir vagas extras e gerir a fila.
+    Subclasse administradora (admin) com autonomia para abrir vagas extras,
+    gerir a fila de espera, bloquear alunos e cadastrar usuários.
     """
 
-    def __init__(self, matricula: str, nome: str, crn: str = "CRN-0000"):
-        super().__init__(matricula, nome, perfil="nutricionista")
+    def __init__(
+        self,
+        matricula: str,
+        nome: str,
+        senha: str = "admin123",
+        crn: str = "CRN-0000",
+    ):
+        super().__init__(matricula, nome, senha, perfil="nutricionista")
         self._crn = crn
 
     @property
@@ -414,36 +459,66 @@ class GestaoRefeitorio:
         self._inicializar_configuracao_padrao()
 
     def _inicializar_configuracao_padrao(self):
-        """Garante que o documento de configuração do dia exista no MongoDB."""
+        """Garante que o documento de configuração do dia e usuários iniciais existam no MongoDB."""
         config = self._db["configuracao_dia"].find_one({"_id": "hoje"})
         if not config:
             self._db["configuracao_dia"].insert_one(
                 {
                     "_id": "hoje",
-                    "hora_simulada": 10,
+                    "hora_simulada": 9,
                     "vagas_extras_nutri": 2,
-                    "logs": ["Sistema SaborCampus inicializado no MongoDB."],
+                    "refeicoes_semana": [
+                        {
+                            "dia": "Segunda-feira",
+                            "prato": "Frango Grelhado ao Molho de Ervas",
+                            "acompanhamentos": "Arroz integral, feijão carioca, salada tropical e suco de acerola",
+                            "sobremesa": "Melancia",
+                        },
+                        {
+                            "dia": "Terça-feira",
+                            "prato": "Carne de Panela com Legumes",
+                            "acompanhamentos": "Arroz branco, feijão preto, farofa de cenoura e suco de caju",
+                            "sobremesa": "Doce de banana",
+                        },
+                        {
+                            "dia": "Quarta-feira (Hoje)",
+                            "prato": "Filé de Peixe Assado / Opção Vegetariana: Grão-de-bico",
+                            "acompanhamentos": "Arroz com brócolis, feijão macassar, vinagrete e suco de goiaba",
+                            "sobremesa": "Laranja",
+                        },
+                        {
+                            "dia": "Quinta-feira",
+                            "prato": "Strogonoff de Carne",
+                            "acompanhamentos": "Arroz branco, batata palha assada, salada verde e suco de maracujá",
+                            "sobremesa": "Gelatina",
+                        },
+                        {
+                            "dia": "Sexta-feira",
+                            "prato": "Feijoada Leve do Campus",
+                            "acompanhamentos": "Arroz branco, couve refogada, laranja e suco de limão",
+                            "sobremesa": "Cocada",
+                        },
+                    ],
+                    "logs": ["Sistema SaborCampus inicializado no MongoDB Atlas."],
                 }
             )
 
-        # Popula usuários iniciais de demonstração caso o banco esteja vazio
         if self._db["usuarios"].count_documents({}) == 0:
             usuarios_demo = [
-                AlunoBolsista("2026101", "Lucas Almeida (Bolsista)", False),
-                AlunoBolsista("2026102", "Mariana Costa (Bolsista)", False),
-                AlunoBolsista("2026103", "Pedro Henrique (Bolsista)", False),
-                AlunoNaoBolsista("2026201", "Camila Rocha", False),
-                AlunoNaoBolsista("2026202", "Rafael Souza", False),
-                AlunoNaoBolsista("2026203", "Beatriz Lima", False),
-                AlunoNaoBolsista("2026204", "João Vitor (Bloqueado)", True),
-                Nutricionista("NUTRI01", "Dra. Helena Vasconcelos", "CRN-6 4821"),
+                AlunoBolsista("2026101", "Lucas Almeida", "1234", False),
+                AlunoBolsista("2026102", "Mariana Costa", "1234", False),
+                AlunoNaoBolsista("2026201", "Camila Rocha", "1234", False),
+                AlunoNaoBolsista("2026202", "Rafael Souza", "1234", False),
+                AlunoNaoBolsista("2026203", "Beatriz Lima", "1234", False),
+                AlunoNaoBolsista("2026204", "João Vitor", "1234", True),
+                Nutricionista("admin", "Dra. Helena Vasconcelos", "admin123", "CRN-6 4821"),
             ]
             for u in usuarios_demo:
                 u.salvar()
 
     def obter_hora_sistema(self) -> int:
         config = self._db["configuracao_dia"].find_one({"_id": "hoje"})
-        return int(config.get("hora_simulada", 10))
+        return int(config.get("hora_simulada", 9))
 
     def alterar_hora_sistema(self, nova_hora: int):
         if nova_hora < 0 or nova_hora > 23:
@@ -468,10 +543,6 @@ class GestaoRefeitorio:
         )
 
     def calcular_vagas_disponiveis(self) -> int:
-        """
-        Regra do desafio:
-        Total de vagas imediatas = vagas liberadas por bolsistas antes das 10h + vagas extras da nutricionista.
-        """
         return self.contar_vagas_liberadas_bolsistas() + self.obter_vagas_extras()
 
     def registrar_log(self, mensagem: str):
@@ -481,9 +552,31 @@ class GestaoRefeitorio:
             {"$push": {"logs": {"$each": [f"[{horario}] {mensagem}"], "$slice": -12}}},
         )
 
+    def obter_dados_aluno(self, matricula: str) -> dict:
+        """
+        Retorna exclusivamente os dados coerentes com o perfil do aluno autenticado.
+        """
+        painel = self.obter_painel_completo()
+        usuario = Usuario.buscar_por_matricula(matricula)
+        solicitacao_aluno = self._db["solicitacoes"].find_one(
+            {"matricula": matricula}, sort=[("timestamp", -1)]
+        )
+
+        posicao_espera = None
+        if solicitacao_aluno and solicitacao_aluno.get("status") == "espera":
+            for idx, item in enumerate(painel["espera"], start=1):
+                if item["matricula"] == matricula:
+                    posicao_espera = idx
+                    break
+
+        painel["usuario_logado"] = usuario
+        painel["solicitacao_aluno"] = solicitacao_aluno
+        painel["posicao_espera"] = posicao_espera
+        return painel
+
     def obter_painel_completo(self) -> dict:
         """
-        Consulta o MongoDB para montar todo o estado em tempo real para as interfaces web.
+        Consulta o MongoDB para montar o estado completo do dia.
         """
         config = self._db["configuracao_dia"].find_one({"_id": "hoje"})
         bolsistas = list(self._db["usuarios"].find({"perfil": "bolsista"}))
@@ -508,11 +601,12 @@ class GestaoRefeitorio:
         vagas_totais = vagas_bolsistas + vagas_extras
 
         return {
-            "hora_simulada": config.get("hora_simulada", 10),
+            "hora_simulada": config.get("hora_simulada", 9),
             "vagas_bolsistas": vagas_bolsistas,
             "vagas_extras": vagas_extras,
             "vagas_totais": vagas_totais,
             "vagas_restantes": max(0, vagas_totais - len(aprovados)),
+            "refeicoes_semana": config.get("refeicoes_semana", []),
             "bolsistas": bolsistas,
             "nao_bolsistas": nao_bolsistas,
             "aprovados": aprovados,

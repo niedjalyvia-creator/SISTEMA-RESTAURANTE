@@ -1,9 +1,11 @@
 """
 Camada de Apresentação / Controlador Web (Flask).
-Estritamente separada das regras de negócio e das consultas MongoDB,
-que ficam encapsuladas nas classes de domínio (domain/modelos.py).
+Inclui autenticação por perfil:
+- Administradora (Nutricionista) -> Painel Administrativo
+- Estudante (Bolsista / Não Bolsista) -> Portal do Estudante restrito ao seu perfil
 """
-from flask import Flask, render_template, request, redirect, url_for, flash
+from functools import wraps
+from flask import Flask, render_template, request, redirect, url_for, flash, session
 from domain.modelos import (
     GestaoRefeitorio,
     Usuario,
@@ -17,89 +19,140 @@ app = Flask(__name__)
 app.secret_key = "sabor_campus_hackathon_secret"
 
 
+def login_obrigatorio(f):
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        if "matricula" not in session:
+            flash("Faça login para acessar o sistema do refeitório.", "erro")
+            return redirect(url_for("login"))
+        return f(*args, **kwargs)
+    return decorated
+
+
+def admin_obrigatorio(f):
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        if "matricula" not in session:
+            return redirect(url_for("login"))
+        if session.get("perfil") != "nutricionista":
+            flash("Acesso restrito ao perfil Administrativo (Nutricionista).", "erro")
+            return redirect(url_for("area_estudante"))
+        return f(*args, **kwargs)
+    return decorated
+
+
 @app.route("/")
 def index():
-    """Redireciona para a área do estudante por padrão."""
+    if "matricula" not in session:
+        return redirect(url_for("login"))
+    if session.get("perfil") == "nutricionista":
+        return redirect(url_for("area_nutricionista"))
     return redirect(url_for("area_estudante"))
 
 
-@app.route("/estudante")
-def area_estudante():
-    """Renderiza o Portal do Estudante com a pista visual rumo à ficha."""
+@app.route("/login", methods=["GET", "POST"])
+def login():
     refeitorio = GestaoRefeitorio()
+
+    if request.method == "POST":
+        matricula = request.form.get("matricula")
+        senha = request.form.get("senha")
+
+        try:
+            usuario = Usuario.autenticar(matricula, senha)
+            session["matricula"] = usuario.matricula
+            session["nome"] = usuario.nome
+            session["perfil"] = usuario.perfil
+
+            flash(f"Bem-vindo(a), {usuario.nome}!", "sucesso")
+            if usuario.is_admin:
+                return redirect(url_for("area_nutricionista"))
+            return redirect(url_for("area_estudante"))
+        except ErroRefeitorio as e:
+            flash(str(e), "erro")
+
     dados = refeitorio.obter_painel_completo()
+    return render_template("login.html", **dados)
+
+
+@app.route("/logout")
+def logout():
+    session.clear()
+    flash("Você saiu da sua conta com segurança.", "sucesso")
+    return redirect(url_for("login"))
+
+
+@app.route("/estudante")
+@login_obrigatorio
+def area_estudante():
+    if session.get("perfil") == "nutricionista":
+        return redirect(url_for("area_nutricionista"))
+
+    refeitorio = GestaoRefeitorio()
+    dados = refeitorio.obter_dados_aluno(session["matricula"])
     return render_template("estudante.html", **dados)
 
 
 @app.route("/nutricionista")
+@admin_obrigatorio
 def area_nutricionista():
-    """Renderiza o Painel Administrativo da Nutricionista."""
     refeitorio = GestaoRefeitorio()
     dados = refeitorio.obter_painel_completo()
     return render_template("nutricionista.html", **dados)
 
 
 @app.route("/acao/estudante", methods=["POST"])
+@login_obrigatorio
 def acao_estudante():
     """
-    Executa polimorficamente a ação diária do estudante (Bolsista ou Não Bolsista).
+    Executa polimorficamente a ação diária do estudante logado (Bolsista ou Não Bolsista).
     """
+    if session.get("perfil") == "nutricionista":
+        return redirect(url_for("area_nutricionista"))
+
     refeitorio = GestaoRefeitorio()
-    matricula = request.form.get("matricula")
-
     try:
-        usuario = Usuario.buscar_por_matricula(matricula)
-        if not usuario:
-            flash("Estudante não encontrado no banco de dados.", "erro")
-            return redirect(url_for("area_estudante"))
-
+        usuario = Usuario.buscar_por_matricula(session["matricula"])
         mensagem = usuario.executar_acao_diaria(refeitorio)
         flash(mensagem, "sucesso")
     except ErroRefeitorio as e:
         flash(str(e), "erro")
-    except Exception as e:
-        flash(f"Erro inesperado: {str(e)}", "erro")
 
     return redirect(url_for("area_estudante"))
 
 
-@app.route("/acao/cadastrar_aluno", methods=["POST"])
+@app.route("/acao/nutri/cadastrar_aluno", methods=["POST"])
+@admin_obrigatorio
 def cadastrar_aluno():
-    """Cadastra um novo estudante (Bolsista ou Não Bolsista) no MongoDB via POO."""
+    """Apenas a nutricionista (admin) cadastra novos usuários no MongoDB."""
     refeitorio = GestaoRefeitorio()
     matricula = request.form.get("matricula")
     nome = request.form.get("nome")
+    senha = request.form.get("senha", "1234")
     tipo = request.form.get("tipo")
-    bloqueado = request.form.get("bloqueado") == "on"
 
     try:
         if tipo == "bolsista":
-            aluno = AlunoBolsista(matricula=matricula, nome=nome)
+            aluno = AlunoBolsista(matricula=matricula, nome=nome, senha=senha)
         else:
-            aluno = AlunoNaoBolsista(
-                matricula=matricula,
-                nome=nome,
-                bloqueado=bloqueado,
-            )
+            aluno = AlunoNaoBolsista(matricula=matricula, nome=nome, senha=senha)
         aluno.salvar()
-        refeitorio.registrar_log(f"Novo cadastro: {aluno.nome} ({aluno.perfil}).")
+        refeitorio.registrar_log(f"Admin cadastrou estudante: {aluno.nome} ({aluno.perfil}).")
         flash(f"Estudante {aluno.nome} cadastrado com sucesso!", "sucesso")
     except ErroRefeitorio as e:
         flash(str(e), "erro")
 
-    return redirect(request.referrer or url_for("area_estudante"))
+    return redirect(url_for("area_nutricionista"))
 
 
 @app.route("/acao/nutri/vagas", methods=["POST"])
+@admin_obrigatorio
 def nutri_definir_vagas():
-    """Permite à nutricionista configurar as vagas extras do dia."""
     refeitorio = GestaoRefeitorio()
     vagas_extras = request.form.get("vagas_extras", 0)
 
     try:
-        nutri = Usuario.buscar_por_matricula("NUTRI01")
-        if not isinstance(nutri, Nutricionista):
-            nutri = Nutricionista("NUTRI01", "Dra. Helena Vasconcelos")
+        nutri = Usuario.buscar_por_matricula(session["matricula"])
         mensagem = nutri.executar_acao_diaria(refeitorio, vagas_extras=vagas_extras)
         flash(mensagem, "sucesso")
     except ErroRefeitorio as e:
@@ -109,14 +162,14 @@ def nutri_definir_vagas():
 
 
 @app.route("/acao/nutri/promover", methods=["POST"])
+@admin_obrigatorio
 def nutri_promover():
-    """Permite à nutricionista aprovar/trocar solicitações da lista de espera."""
     refeitorio = GestaoRefeitorio()
     id_espera = request.form.get("id_espera")
     id_recusar = request.form.get("id_recusar") or None
 
     try:
-        nutri = Usuario.buscar_por_matricula("NUTRI01")
+        nutri = Usuario.buscar_por_matricula(session["matricula"])
         mensagem = nutri.promover_da_espera(
             refeitorio=refeitorio,
             id_espera=id_espera,
@@ -130,8 +183,8 @@ def nutri_promover():
 
 
 @app.route("/acao/nutri/bloqueio", methods=["POST"])
+@admin_obrigatorio
 def nutri_alternar_bloqueio():
-    """Alterna o status de bloqueio de um estudante não bolsista."""
     refeitorio = GestaoRefeitorio()
     matricula = request.form.get("matricula")
 
@@ -141,7 +194,7 @@ def nutri_alternar_bloqueio():
             aluno.bloqueado = not aluno.bloqueado
             aluno.salvar()
             estado = "bloqueado" if aluno.bloqueado else "desbloqueado"
-            refeitorio.registrar_log(f"Nutricionista alterou status de {aluno.nome} para {estado}.")
+            refeitorio.registrar_log(f"Admin alterou status de {aluno.nome} para {estado}.")
             flash(f"Estudante {aluno.nome} foi {estado}.", "sucesso")
     except ErroRefeitorio as e:
         flash(str(e), "erro")
@@ -150,8 +203,8 @@ def nutri_alternar_bloqueio():
 
 
 @app.route("/sistema/hora", methods=["POST"])
+@login_obrigatorio
 def alterar_hora():
-    """Controlador de horário simulado para demonstrar facilmente a regra das 10h."""
     refeitorio = GestaoRefeitorio()
     nova_hora = int(request.form.get("hora_simulada", 10))
     try:
@@ -160,16 +213,16 @@ def alterar_hora():
     except ErroRefeitorio as e:
         flash(str(e), "erro")
 
-    return redirect(request.referrer or url_for("area_estudante"))
+    return redirect(request.referrer or url_for("index"))
 
 
 @app.route("/sistema/reset", methods=["POST"])
+@admin_obrigatorio
 def resetar_sistema():
-    """Reinicia os dados do dia para nova simulação."""
     refeitorio = GestaoRefeitorio()
     refeitorio.resetar_dia()
     flash("Ciclo do dia reiniciado para 09:00!", "sucesso")
-    return redirect(request.referrer or url_for("area_estudante"))
+    return redirect(url_for("area_nutricionista"))
 
 
 if __name__ == "__main__":

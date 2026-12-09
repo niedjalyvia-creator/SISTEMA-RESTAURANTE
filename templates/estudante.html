@@ -2,23 +2,23 @@
 {% block title %}Portal do Estudante • SaborCampus{% endblock %}
 
 {% block content %}
-<!-- CENÁRIO DO RESTAURANTE: PERSONAGENS CAMINHANDO RUMO À FICHA -->
+<!-- CENÁRIO DO RESTAURANTE: ESTADO DA FILA RUMO À FICHA -->
 <section class="restaurant-stage">
   <div class="stage-header">
     <div class="stage-title">
-      <h2>🏛️ Salão do Refeitório — Caminho até a Ficha</h2>
-      <p>Quanto mais perto do balcão à direita, mais próximo o estudante está de retirar sua ficha de almoço.</p>
+      <h2>🏛️ Estado da Fila — Caminho até a Ficha</h2>
+      <p>Acompanhe em tempo real a distribuição das fichas e sua posição rumo ao balcão.</p>
     </div>
     <div class="metrics-pills">
-      <div class="pill">♻️ Liberadas por Bolsistas: {{ vagas_bolsistas }}</div>
-      <div class="pill">➕ Extras da Nutri: {{ vagas_extras }}</div>
-      <div class="pill">🎟️ Total de Fichas Hoje: {{ vagas_totais }}</div>
+      <div class="pill">♻️ Vagas Liberadas: {{ vagas_bolsistas }}</div>
+      <div class="pill">➕ Vagas Extras: {{ vagas_extras }}</div>
+      <div class="pill">🎟️ Total Disponível: {{ vagas_totais }}</div>
     </div>
   </div>
 
   <div class="corridor-track">
     <div class="queue-lanes">
-      <!-- Faixa 1: Estudantes que já alcançaram a Ficha -->
+      <!-- Faixa 1: Estudantes com Ficha Garantida -->
       <div class="lane-approved">
         <div class="lane-label">✅ Com Ficha Garantida ({{ aprovados|length }}/{{ vagas_totais }})</div>
         <div class="characters-row">
@@ -26,24 +26,26 @@
             {% for aluno in aprovados %}
               <div class="character-card has-ticket">
                 <div class="avatar-figure">🧑‍🎓</div>
-                <div class="char-name" title="{{ aluno.nome_aluno }}">{{ aluno.nome_aluno }}</div>
+                <div class="char-name" title="{{ aluno.nome_aluno }}">
+                  {{ "VOCÊ (" + aluno.nome_aluno + ")" if aluno.matricula == usuario_logado.matricula else aluno.nome_aluno }}
+                </div>
                 <span class="char-step">
                   {% if aluno.promovido_por_prioridade %}⭐ Aprovado Nutri{% else %}🎟️ Ficha Pronta{% endif %}
                 </span>
                 <div class="proximity-bar">
-                  <div class="proximity-fill" style="width: 100%;"></div>
+                  <div class="proximity-fill" data-width="100"></div>
                 </div>
               </div>
             {% endfor %}
           {% else %}
-            <p style="font-size:0.88rem; color:#64748b;">Nenhum não bolsista retirou ficha imediata ainda.</p>
+            <p style="font-size:0.88rem; color:#64748b;">Nenhuma ficha retirada por não bolsistas ainda.</p>
           {% endif %}
         </div>
       </div>
 
-      <!-- Faixa 2: Estudantes na Lista de Espera caminhando rumo ao balcão -->
+      <!-- Faixa 2: Lista de Espera -->
       <div class="lane-waitlist">
-        <div class="lane-label">⏳ Lista de Espera (Por ordem de chegada • Mais perto = mais próximo da ficha)</div>
+        <div class="lane-label">⏳ Lista de Espera (Quanto mais à direita, mais perto da ficha)</div>
         <div class="characters-row">
           {% if espera %}
             {% set total_espera = espera|length %}
@@ -52,10 +54,12 @@
               {% set progresso = [85 - ((posicao - 1) * 18), 20]|max %}
               <div class="character-card in-line">
                 <div class="avatar-figure">🚶</div>
-                <div class="char-name" title="{{ aluno.nome_aluno }}">{{ aluno.nome_aluno }}</div>
+                <div class="char-name" title="{{ aluno.nome_aluno }}">
+                  {{ "VOCÊ (" + aluno.nome_aluno + ")" if aluno.matricula == usuario_logado.matricula else aluno.nome_aluno }}
+                </div>
                 <span class="char-step">{{ posicao }}º na espera</span>
-                <div class="proximity-bar" title="Proximidade da ficha: {{ progresso }}%">
-                  <div class="proximity-fill" style="width: {{ progresso }}%;"></div>
+                <div class="proximity-bar">
+                  <div class="proximity-fill" data-width="{{ progresso }}"></div>
                 </div>
               </div>
             {% endfor %}
@@ -66,7 +70,7 @@
       </div>
     </div>
 
-    <!-- Balcão de Retirada da Ficha -->
+    <!-- Balcão da Ficha -->
     <div class="ticket-booth">
       <div class="booth-icon">🎟️🍱</div>
       <h3>Balcão da Ficha</h3>
@@ -74,78 +78,98 @@
         {% if vagas_restantes > 0 %}
           {{ vagas_restantes }} ficha(s) imediata(s) disponível(is)!
         {% else %}
-          Fichas imediatas esgotadas (Operando em Lista de Espera)
+          Fichas imediatas esgotadas (Lista de Espera)
         {% endif %}
       </p>
     </div>
   </div>
 </section>
 
-<!-- AÇÕES DOS ESTUDANTES (POLIMORFISMO NA CLASSE USUARIO) -->
+<!-- BLOCO COERENTE COM O PERFIL DO ALUNO LOGADO -->
 <div class="grid-2">
-  <!-- Card 1: Executar ação diária do Estudante -->
+  <!-- Card 1: Minha Situação e Ação Exclusiva do Perfil -->
   <div class="card">
-    <h3>🎯 Ação Diária do Estudante</h3>
-    <p class="card-subtitle">
-      <strong>Bolsistas:</strong> informam ausência antes das 10h.<br>
-      <strong>Não Bolsistas:</strong> solicitam vaga a partir das 10h.
-    </p>
+    {% if usuario_logado.perfil == 'bolsista' %}
+      <h3>🎓 Meu Benefício (Estudante Bolsista)</h3>
+      <p class="card-subtitle">
+        Você possui direito garantido ao almoço diário. Caso não vá almoçar hoje, cancele sua refeição <strong>antes das 10h</strong> para evitar desperdício.
+      </p>
 
-    <form action="{{ url_for('acao_estudante') }}" method="POST">
-      <div class="form-group">
-        <label for="matricula">Selecione seu Perfil de Estudante:</label>
-        <select name="matricula" id="matricula" required>
-          <optgroup label="Estudantes Bolsistas (Direito Garantido)">
-            {% for b in bolsistas %}
-              <option value="{{ b.matricula }}">
-                {{ b.nome }} — {{ "Ausência já informada ✅" if b.ausencia_informada else "Almoço ativo 🍽️" }}
-              </option>
-            {% endfor %}
-          </optgroup>
-          <optgroup label="Estudantes Não Bolsistas (Solicitação às 10h)">
-            {% for nb in nao_bolsistas %}
-              <option value="{{ nb.matricula }}">
-                {{ nb.nome }} ({% if nb.bloqueado %}BLOQUEADO{% else %}Matrícula {{ nb.matricula }}{% endif %})
-              </option>
-            {% endfor %}
-          </optgroup>
-        </select>
+      <div class="list-item" style="margin-bottom:1.2rem;">
+        <div>
+          <strong>Status da Refeição de Hoje:</strong>
+          <div style="font-size:0.85rem; color:#64748b;">Matrícula: {{ usuario_logado.matricula }}</div>
+        </div>
+        {% if usuario_logado.ausencia_informada %}
+          <span class="tag tag-blocked">Refeição Cancelada (Vaga Liberada)</span>
+        {% else %}
+          <span class="tag tag-ok">Refeição Confirmada 🍽️</span>
+        {% endif %}
       </div>
 
-      <button type="submit" class="btn btn-primary">
-        Confirmar Ação no Sistema
-      </button>
-    </form>
+      {% if not usuario_logado.ausencia_informada %}
+        <form action="{{ url_for('acao_estudante') }}" method="POST">
+          <button type="submit" class="btn btn-danger" style="width:100%;">
+            ❌ Cancelar Refeição de Hoje (Liberar Vaga)
+          </button>
+        </form>
+      {% endif %}
+
+    {% else %}
+      <h3>🎟️ Minha Solicitação (Não Bolsista)</h3>
+      <p class="card-subtitle">
+        A partir das <strong>10h</strong>, você pode solicitar sua ficha de almoço. Se as vagas imediatas acabarem, você entra na lista de espera.
+      </p>
+
+      <div class="list-item" style="margin-bottom:1.2rem;">
+        <div>
+          <strong>Situação Atual:</strong>
+          <div style="font-size:0.85rem; color:#64748b;">Matrícula: {{ usuario_logado.matricula }}</div>
+        </div>
+        {% if usuario_logado.bloqueado %}
+          <span class="tag tag-blocked">Matrícula Bloqueada</span>
+        {% elif solicitacao_aluno %}
+          {% if solicitacao_aluno.status == 'aprovado' %}
+            <span class="tag tag-ok">Ficha Garantida! 🎟️</span>
+          {% elif solicitacao_aluno.status == 'espera' %}
+            <span class="tag tag-bolsista">Na Espera ({{ posicao_espera }}º lugar)</span>
+          {% else %}
+            <span class="tag tag-blocked">Solicitação Substituída</span>
+          {% endif %}
+        {% else %}
+          <span class="tag tag-bolsista">Nenhuma solicitação hoje</span>
+        {% endif %}
+      </div>
+
+      <form action="{{ url_for('acao_estudante') }}" method="POST">
+        <button type="submit" class="btn btn-primary">
+          🍽️ Solicitar Ficha de Almoço
+        </button>
+      </form>
+    {% endif %}
   </div>
 
-  <!-- Card 2: Cadastrar Novo Estudante no MongoDB -->
+  <!-- Card 2: Lista de Refeições da Semana (Cardápio do Refeitório) -->
   <div class="card">
-    <h3>➕ Cadastrar Novo Estudante</h3>
-    <p class="card-subtitle">Adicione novos alunos diretamente na coleção <code>usuarios</code> do MongoDB.</p>
+    <h3>📋 Lista de Refeições da Semana</h3>
+    <p class="card-subtitle">Confira o cardápio planejado pela equipe de nutrição do campus.</p>
 
-    <form action="{{ url_for('cadastrar_aluno') }}" method="POST">
-      <div class="form-group">
-        <label>Matrícula:</label>
-        <input type="text" name="matricula" placeholder="Ex: 2026305" required>
+    {% for refeicao in refeicoes_semana %}
+      <div class="list-item" style="flex-direction:column; align-items:flex-start; gap:0.25rem;">
+        <div style="display:flex; justify-content:space-between; width:100%;">
+          <strong style="color:#ea580c;">{{ refeicao.dia }}</strong>
+          <span class="tag tag-ok">Sobremesa: {{ refeicao.sobremesa }}</span>
+        </div>
+        <div style="font-weight:700; font-size:0.92rem;">{{ refeicao.prato }}</div>
+        <div style="font-size:0.82rem; color:#64748b;">{{ refeicao.acompanhamentos }}</div>
       </div>
-
-      <div class="form-group">
-        <label>Nome Completo:</label>
-        <input type="text" name="nome" placeholder="Ex: Ana Clara Silva" required>
-      </div>
-
-      <div class="form-group">
-        <label>Perfil no Refeitório:</label>
-        <select name="tipo">
-          <option value="nao_bolsista">Aluno Não Bolsista</option>
-          <option value="bolsista">Aluno Bolsista</option>
-        </select>
-      </div>
-
-      <button type="submit" class="btn btn-secondary" style="width:100%;">
-        Salvar Estudante no MongoDB
-      </button>
-    </form>
+    {% endfor %}
   </div>
 </div>
+
+<script>
+  document.querySelectorAll('.proximity-fill[data-width]').forEach(el => {
+    el.style.width = el.dataset.width + '%';
+  });
+</script>
 {% endblock %}

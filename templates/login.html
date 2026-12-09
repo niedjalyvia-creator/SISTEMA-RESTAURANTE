@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Acesso ao Sistema • SaborCampus{% endblock %}
+
+{% block content %}
+<div style="max-width: 520px; margin: 2rem auto;">
+  <div class="card">
+    <div style="text-align:center; margin-bottom:1.25rem;">
+      <div style="font-size:2.6rem;">🔐🍽️</div>
+      <h2 style="font-size:1.35rem; font-weight:800;">Autenticação SaborCampus</h2>
+      <p class="card-subtitle" style="margin-bottom:0;">
+        Entre com sua matrícula e senha. O sistema redireciona automaticamente para o painel do seu perfil.
+      </p>
+    </div>
+
+    <form action="{{ url_for('login') }}" method="POST">
+      <div class="form-group">
+        <label for="matricula">Matrícula / Usuário:</label>
+        <input type="text" id="matricula" name="matricula" placeholder="Ex: 2026101 ou admin" required>
+      </div>
+
+      <div class="form-group">
+        <label for="senha">Senha:</label>
+        <input type="password" id="senha" name="senha" placeholder="Digite sua senha"
+               style="width:100%; padding:0.7rem 0.9rem; border:1.5px solid #cbd5e1; border-radius:12px;" required>
+      </div>
+
+      <button type="submit" class="btn btn-primary">Entrar no Sistema</button>
+    </form>
+
+    <!-- Atalhos rápidos de acesso para facilitar testes e apresentação -->
+    <div style="margin-top:1.5rem; padding-top:1rem; border-top:1px solid #e2e8f0;">
+      <p style="font-size:0.8rem; font-weight:700; color:#64748b; margin-bottom:0.6rem;">
+        ⚡ Acesso Rápido para Demonstração (Clique para preencher):
+      </p>
+      <div style="display:flex; flex-wrap:wrap; gap:0.45rem;">
+        <button type="button" class="btn btn-sm btn-secondary" onclick="preencher('admin', 'admin123')">
+          🩺 Admin (Nutricionista)
+        </button>
+        <button type="button" class="btn btn-sm btn-outline" onclick="preencher('2026101', '1234')">
+          🎓 Bolsista (Lucas)
+        </button>
+        <button type="button" class="btn btn-sm btn-outline" onclick="preencher('2026201', '1234')">
+          🎓 Não Bolsista (Camila)
+        </button>
+        <button type="button" class="btn btn-sm btn-outline" onclick="preencher('2026204', '1234')">
+          🚫 Não Bolsista Bloqueado
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  function preencher(mat, senha) {
+    document.getElementById('matricula').value = mat;
+    document.getElementById('senha').value = senha;
+  }
+</script>
+{% endblock %}
